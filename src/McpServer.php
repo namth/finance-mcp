@@ -690,7 +690,11 @@ class McpServer
                 })(),
 
                 'payment_qr_get' => (function () use ($debtManager, $memberModel, $args) {
-                    $groupId = $this->getEffectiveGroupId($args);
+                    $groupModel = new Group();
+                    $userId = $this->currentUser ? (int)$this->currentUser['id'] : null;
+                    $hasExplicitGroupId = isset($args['group_id']) && (int)$args['group_id'] > 0;
+                    $explicitGroupId = $hasExplicitGroupId ? $this->getEffectiveGroupId($args) : null;
+
                     $debtId = (int)($args['debt_id'] ?? 0);
                     $debtToken = trim((string)($args['debt_token'] ?? ''));
                     $debtorId = (int)($args['debtor_id'] ?? 0);
@@ -700,21 +704,41 @@ class McpServer
 
                     $debt = null;
                     if ($debtId > 0) {
-                        $summary = $debtManager->getSummary(null, $groupId);
-                        foreach ($summary as $s) {
-                            if ((int)$s['id'] === $debtId) {
-                                $debt = $s;
-                                break;
+                        $candidate = $debtManager->getDebtById($debtId);
+                        if ($candidate) {
+                            $candidateGroupId = (int)$candidate['group_id'];
+                            if ($hasExplicitGroupId && $candidateGroupId !== $explicitGroupId) {
+                                throw new \InvalidArgumentException("Khoản nợ #{$debtId} không thuộc nhóm #{$explicitGroupId}.");
                             }
+                            if ($userId && !$groupModel->userHasAccess($candidateGroupId, $userId)) {
+                                throw new \InvalidArgumentException("Bạn không có quyền truy cập vào nhóm #{$candidateGroupId}.");
+                            }
+                            $debt = $candidate;
+                        } elseif (empty($args['bank_bin']) || empty($args['bank_account_no'])) {
+                            throw new \InvalidArgumentException("Không tìm thấy khoản nợ #{$debtId} (hoặc khoản nợ đã được thanh toán hết).");
                         }
                     } elseif (!empty($debtToken)) {
-                        $debt = $debtManager->getDebtByToken($debtToken);
+                        $candidate = $debtManager->getDebtByToken($debtToken);
+                        if ($candidate) {
+                            $candidateGroupId = (int)$candidate['group_id'];
+                            if ($hasExplicitGroupId && $candidateGroupId !== $explicitGroupId) {
+                                throw new \InvalidArgumentException("Khoản nợ theo token này không thuộc nhóm #{$explicitGroupId}.");
+                            }
+                            if ($userId && !$groupModel->userHasAccess($candidateGroupId, $userId)) {
+                                throw new \InvalidArgumentException("Bạn không có quyền truy cập vào nhóm #{$candidateGroupId}.");
+                            }
+                            $debt = $candidate;
+                        } elseif (empty($args['bank_bin']) || empty($args['bank_account_no'])) {
+                            throw new \InvalidArgumentException("Không tìm thấy khoản nợ với token này (hoặc khoản nợ đã được thanh toán hết).");
+                        }
                     } elseif ($debtorId > 0 && $creditorId > 0) {
-                        $summary = $debtManager->getSummary($debtorId, $groupId);
+                        $summary = $debtManager->getSummary($debtorId, $explicitGroupId);
                         foreach ($summary as $s) {
                             if ((int)$s['debtor_id'] === $debtorId && (int)$s['creditor_id'] === $creditorId) {
-                                $debt = $s;
-                                break;
+                                if (!$userId || $groupModel->userHasAccess((int)$s['group_id'], $userId)) {
+                                    $debt = $s;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -741,9 +765,15 @@ class McpServer
                         $debtToken = $debt['debt_token'] ?? $debtToken;
                     } else {
                         if ($creditorId > 0) {
-                            $c = $memberModel->find($creditorId);
-                            if ($c) {
-                                $creditorName = $c['name'];
+                            $cBank = $debtManager->getMemberBankInfo($creditorId);
+                            if ($cBank) {
+                                $creditorName = $cBank['name'] ?: $creditorName;
+                                if (empty($bankBin) && !empty($cBank['bank_bin']) && !empty($cBank['bank_account_no'])) {
+                                    $bankBin = $cBank['bank_bin'];
+                                    $bankName = $cBank['bank_name'] ?? '';
+                                    $accountNo = $cBank['bank_account_no'] ?? '';
+                                    $accountName = $cBank['bank_account_name'] ?: $creditorName;
+                                }
                             }
                         }
                         if ($debtorId > 0) {

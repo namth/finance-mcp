@@ -258,6 +258,62 @@ class DebtManager
     }
 
     /**
+     * Lấy thông tin chi tiết một khoản nợ dựa trên ID khoản nợ
+     */
+    public function getDebtById(int $debtId): ?array
+    {
+        if ($debtId <= 0) {
+            return null;
+        }
+
+        (new Models\User($this->db))->ensureBankSchema();
+
+        $sql = "
+            SELECT d.id, d.group_id, d.debtor_id, d.creditor_id, d.amount, d.debt_token, d.payment_notified_at, d.updated_at,
+                   deb.name AS debtor_name, deb.phone AS debtor_phone,
+                   cred.name AS creditor_name, cred.phone AS creditor_phone,
+                   u.bank_bin, u.bank_name, u.bank_account_no, u.bank_account_name,
+                   g.name AS group_name
+            FROM `debts` d
+            JOIN `members` deb ON d.debtor_id = deb.id
+            JOIN `members` cred ON d.creditor_id = cred.id
+            LEFT JOIN `users` u ON cred.user_id = u.id OR (cred.user_id IS NULL AND (LOWER(cred.email) = LOWER(u.email) OR LOWER(cred.name) = LOWER(u.full_name)))
+            LEFT JOIN `groups` g ON d.group_id = g.id
+            WHERE d.id = :id AND d.amount > 0
+        ";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([':id' => $debtId]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    /**
+     * Lấy thông tin ngân hàng của một thành viên từ bảng users liên kết
+     */
+    public function getMemberBankInfo(int $memberId): ?array
+    {
+        if ($memberId <= 0) {
+            return null;
+        }
+
+        (new Models\User($this->db))->ensureBankSchema();
+
+        $sql = "
+            SELECT m.id, m.name, u.bank_bin, u.bank_name, u.bank_account_no, u.bank_account_name
+            FROM `members` m
+            LEFT JOIN `users` u ON m.user_id = u.id OR (m.user_id IS NULL AND (LOWER(m.email) = LOWER(u.email) OR LOWER(m.name) = LOWER(u.full_name)))
+            WHERE m.id = :id
+            LIMIT 1
+        ";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([':id' => $memberId]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    /**
      * Lấy thông tin chi tiết một khoản nợ dựa trên token chia sẻ công khai
      */
     public function getDebtByToken(string $token): ?array

@@ -57,6 +57,10 @@ $u = $userModel->create('admin', 'admin@example.com', 'Nam Tran', [
 // Cập nhật thông tin ngân hàng cho User 1 (Nam Tran)
 $userModel->updateBankInfo($u['id'], '970422', 'MBBank', '0988776655', 'TRAN HOANG NAM');
 
+// Tạo thêm nhóm 2 cho User 1 (nhóm 2 mới hơn nên là nhóm mặc định đầu tiên, trong khi nợ nằm ở nhóm 1)
+$pdo->exec("INSERT INTO groups (id, name, owner_id) VALUES (2, 'Nhóm 2', 1)");
+$pdo->exec("INSERT INTO group_members (group_id, user_id, display_name, role) VALUES (2, 1, 'Nam Tran', 'owner')");
+
 // Thêm thành viên 2 (Bình Lê)
 $pdo->exec("INSERT INTO members (name, phone, email) VALUES ('Bình Lê', '0902', 'binh@example.com')");
 $pdo->exec("UPDATE members SET user_id = 1 WHERE id = 1"); // Gán member 1 với User 1
@@ -153,6 +157,43 @@ assert(empty($resQr3['result']['isError']));
 $qrData3 = json_decode($resQr3['result']['content'][0]['text'], true);
 assert(str_contains($qrData3['qr_image_url'], '970436-1234567890-compact2.png'));
 assert($qrData3['amount'] == 50000);
+echo "OK!\n";
+
+// 5. Kiểm tra payment_qr_get với creditor_id + amount (không có nợ, tự lấy bank từ users)
+echo "5. Kiểm tra payment_qr_get chuyển tiền tự do theo creditor_id... ";
+$resQr4 = $server->handleRequest([
+    'jsonrpc' => '2.0',
+    'id' => 5,
+    'method' => 'tools/call',
+    'params' => [
+        'name' => 'payment_qr_get',
+        'arguments' => [
+            'creditor_id' => 1,
+            'amount'      => 80000,
+        ],
+    ],
+]);
+assert(empty($resQr4['result']['isError']), "Chuyển tiền tự do theo creditor_id phải thành công");
+$qrData4 = json_decode($resQr4['result']['content'][0]['text'], true);
+assert(str_contains($qrData4['qr_image_url'], '970422-0988776655-compact2.png'));
+assert($qrData4['amount'] == 80000);
+echo "OK!\n";
+
+// 6. Kiểm tra payment_qr_get với debt_id không tồn tại -> báo lỗi rõ ràng
+echo "6. Kiểm tra payment_qr_get với debt_id không tồn tại... ";
+$resQr5 = $server->handleRequest([
+    'jsonrpc' => '2.0',
+    'id' => 6,
+    'method' => 'tools/call',
+    'params' => [
+        'name' => 'payment_qr_get',
+        'arguments' => [
+            'debt_id' => 99999,
+        ],
+    ],
+]);
+assert(!empty($resQr5['result']['isError']), "debt_id không tồn tại phải trả isError=true");
+assert(str_contains($resQr5['result']['content'][0]['text'], 'Không tìm thấy khoản nợ #99999'));
 echo "OK!\n";
 
 echo "\n>>> TẤT CẢ TEST PAYMENT QR MCP TOOL HOÀN THÀNH XUẤT SẮC! <<<\n";

@@ -30,16 +30,41 @@ $sqlite = new PDO('sqlite::memory:', null, null, [
 
 // Cấu trúc bảng tương thích SQLite
 $sqlite->exec("
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    full_name TEXT NOT NULL,
+    api_key TEXT NOT NULL UNIQUE,
+    bank_bin TEXT DEFAULT NULL,
+    bank_name TEXT DEFAULT NULL,
+    bank_account_no TEXT DEFAULT NULL,
+    bank_account_name TEXT DEFAULT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE members (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT NULL,
     name TEXT NOT NULL,
     phone TEXT,
     email TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE places (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL DEFAULT 1,
+    name TEXT NOT NULL,
+    address TEXT,
+    map_url TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE products (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL DEFAULT 1,
+    place_id INTEGER,
     name TEXT NOT NULL,
     default_price REAL,
     description TEXT,
@@ -48,10 +73,13 @@ CREATE TABLE products (
 
 CREATE TABLE transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL DEFAULT 1,
+    place_id INTEGER,
     title TEXT NOT NULL,
     payer_id INTEGER NOT NULL,
     total_amount REAL NOT NULL DEFAULT 0.00,
     status TEXT NOT NULL DEFAULT 'draft',
+    spent_at DATETIME,
     note TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -78,15 +106,19 @@ CREATE TABLE transaction_item_members (
 
 CREATE TABLE debts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL DEFAULT 1,
     debtor_id INTEGER NOT NULL,
     creditor_id INTEGER NOT NULL,
     amount REAL NOT NULL DEFAULT 0.00,
+    debt_token TEXT DEFAULT NULL,
+    payment_notified_at DATETIME DEFAULT NULL,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(debtor_id, creditor_id)
+    UNIQUE(group_id, debtor_id, creditor_id)
 );
 
 CREATE TABLE debt_settlements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL DEFAULT 1,
     debtor_id INTEGER NOT NULL,
     creditor_id INTEGER NOT NULL,
     amount REAL NOT NULL,

@@ -125,6 +125,67 @@ class McpServer
     }
 
     /**
+     * Xác thực quyền truy cập nhóm cho một bản ghi đã tìm thấy theo ID.
+     * Nếu caller truyền tường minh group_id thì đối chiếu khớp; nếu bỏ trống thì cho phép
+     * truy cập miễn user hiện tại là thành viên của nhóm chứa bản ghi đó.
+     */
+    private function resolveRecordGroupId(int $recordGroupId, array $args, string $entityLabel): int
+    {
+        $groupModel = new Group();
+        $userId = $this->currentUser ? (int)$this->currentUser['id'] : null;
+
+        if (isset($args['group_id']) && (int)$args['group_id'] > 0) {
+            $explicitGroupId = $this->getEffectiveGroupId($args);
+            if ($recordGroupId !== $explicitGroupId) {
+                throw new \InvalidArgumentException("{$entityLabel} không thuộc nhóm #{$explicitGroupId}.");
+            }
+            return $recordGroupId;
+        }
+
+        if ($userId && !$groupModel->userHasAccess($recordGroupId, $userId)) {
+            throw new \InvalidArgumentException("Bạn không có quyền truy cập vào nhóm #{$recordGroupId}.");
+        }
+
+        return $recordGroupId;
+    }
+
+    /**
+     * Xử lý chung cho transaction_date_update và alias update_transaction_date.
+     */
+    private function handleTransactionDateUpdate(Transaction $txModel, array $args): array
+    {
+        $id = (int)($args['id'] ?? $args['transaction_id'] ?? 0);
+        if ($id <= 0) {
+            throw new \InvalidArgumentException("Vui lòng cung cấp ID giao dịch (id hoặc transaction_id).");
+        }
+
+        $oldTx = $txModel->find($id);
+        if (!$oldTx) {
+            throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$id}");
+        }
+        $groupId = $this->resolveRecordGroupId((int)$oldTx['group_id'], $args, "Giao dịch #{$id}");
+
+        $spentAt = (string)($args['spent_at'] ?? $args['date'] ?? $args['transaction_date'] ?? $args['spent_date'] ?? '');
+        if (empty($spentAt)) {
+            throw new \InvalidArgumentException("Vui lòng cung cấp ngày phát sinh chi tiêu (spent_at hoặc date, ví dụ: '2026-09-28').");
+        }
+
+        $updatedTx = $txModel->update($id, ['spent_at' => $spentAt], $groupId);
+        $splitSummary = $this->buildTransactionSplitSummary($updatedTx);
+        $formattedDate = date('d/m/Y', strtotime($updatedTx['spent_at']));
+
+        return [
+            'success'       => true,
+            'message'       => "Đã cập nhật ngày phát sinh chi tiêu của giao dịch #{$id} thành ngày {$formattedDate}.",
+            'spent_at'      => $updatedTx['spent_at'],
+            'summary_text'  => $splitSummary['summary_text'],
+            'split_summary' => $splitSummary,
+            'transaction'   => $updatedTx,
+            'group_id'      => $groupId,
+        ];
+    }
+
+    /**
      * Tự động tổng hợp và tính toán chi tiết phần tiền mỗi thành viên phải trả,
      * đồng thời tạo báo cáo văn bản tóm tắt thân thiện cho người dùng/AI.
      */
@@ -384,15 +445,12 @@ class McpServer
 
                 'transaction_update' => (function () use ($txModel, $debtManager, $args) {
                     $id = (int)($args['id'] ?? $args['transaction_id'] ?? 0);
-                    $groupId = $this->getEffectiveGroupId($args);
 
                     $oldTx = $txModel->find($id);
                     if (!$oldTx) {
                         throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$id}");
                     }
-                    if ((int)$oldTx['group_id'] !== $groupId) {
-                        throw new \InvalidArgumentException("Giao dịch #{$id} không thuộc nhóm chi tiêu của bạn.");
-                    }
+                    $groupId = $this->resolveRecordGroupId((int)$oldTx['group_id'], $args, "Giao dịch #{$id}");
 
                     // Nếu caller truyền sửa giá của một món cụ thể ngay trong transaction_update
                     if (isset($args['price']) && (!empty($args['item_id']) || !empty($args['product_name']) || !empty($args['product_id'])) && !isset($args['items'])) {
@@ -461,15 +519,12 @@ class McpServer
                     if ($transactionId <= 0) {
                         throw new \InvalidArgumentException("Vui lòng cung cấp ID giao dịch (transaction_id).");
                     }
-                    $groupId = $this->getEffectiveGroupId($args);
 
                     $tx = $txModel->find($transactionId);
                     if (!$tx) {
                         throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$transactionId}");
                     }
-                    if ((int)$tx['group_id'] !== $groupId) {
-                        throw new \InvalidArgumentException("Giao dịch #{$transactionId} không thuộc nhóm chi tiêu của bạn.");
-                    }
+                    $groupId = $this->resolveRecordGroupId((int)$tx['group_id'], $args, "Giao dịch #{$transactionId}");
 
                     // Tìm item_id trong transaction:
                     $itemId = (int)($args['item_id'] ?? 0);
@@ -522,87 +577,18 @@ class McpServer
                     ];
                 })(),
 
-                'transaction_date_update' => (function () use ($txModel, $args) {
-                    $id = (int)($args['id'] ?? $args['transaction_id'] ?? 0);
-                    if ($id <= 0) {
-                        throw new \InvalidArgumentException("Vui lòng cung cấp ID giao dịch (id hoặc transaction_id).");
-                    }
-                    $groupId = $this->getEffectiveGroupId($args);
+                'transaction_date_update' => $this->handleTransactionDateUpdate($txModel, $args),
 
-                    $oldTx = $txModel->find($id);
-                    if (!$oldTx) {
-                        throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$id}");
-                    }
-                    if ((int)$oldTx['group_id'] !== $groupId) {
-                        throw new \InvalidArgumentException("Giao dịch #{$id} không thuộc nhóm chi tiêu của bạn.");
-                    }
-
-                    $spentAt = (string)($args['spent_at'] ?? $args['date'] ?? $args['transaction_date'] ?? $args['spent_date'] ?? '');
-                    if (empty($spentAt)) {
-                        throw new \InvalidArgumentException("Vui lòng cung cấp ngày phát sinh chi tiêu (spent_at hoặc date, ví dụ: '2026-09-28').");
-                    }
-
-                    $updatedTx = $txModel->update($id, ['spent_at' => $spentAt], $groupId);
-                    $splitSummary = $this->buildTransactionSplitSummary($updatedTx);
-                    $formattedDate = date('d/m/Y', strtotime($updatedTx['spent_at']));
-
-                    return [
-                        'success'       => true,
-                        'message'       => "Đã cập nhật ngày phát sinh chi tiêu của giao dịch #{$id} thành ngày {$formattedDate}.",
-                        'spent_at'      => $updatedTx['spent_at'],
-                        'summary_text'  => $splitSummary['summary_text'],
-                        'split_summary' => $splitSummary,
-                        'transaction'   => $updatedTx,
-                        'group_id'      => $groupId,
-                    ];
-                })(),
-
-                'update_transaction_date' => (function () use ($txModel, $args) {
-                    $id = (int)($args['id'] ?? $args['transaction_id'] ?? 0);
-                    if ($id <= 0) {
-                        throw new \InvalidArgumentException("Vui lòng cung cấp ID giao dịch (id hoặc transaction_id).");
-                    }
-                    $groupId = $this->getEffectiveGroupId($args);
-
-                    $oldTx = $txModel->find($id);
-                    if (!$oldTx) {
-                        throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$id}");
-                    }
-                    if ((int)$oldTx['group_id'] !== $groupId) {
-                        throw new \InvalidArgumentException("Giao dịch #{$id} không thuộc nhóm chi tiêu của bạn.");
-                    }
-
-                    $spentAt = (string)($args['spent_at'] ?? $args['date'] ?? $args['transaction_date'] ?? $args['spent_date'] ?? '');
-                    if (empty($spentAt)) {
-                        throw new \InvalidArgumentException("Vui lòng cung cấp ngày phát sinh chi tiêu (spent_at hoặc date, ví dụ: '2026-09-28').");
-                    }
-
-                    $updatedTx = $txModel->update($id, ['spent_at' => $spentAt], $groupId);
-                    $splitSummary = $this->buildTransactionSplitSummary($updatedTx);
-                    $formattedDate = date('d/m/Y', strtotime($updatedTx['spent_at']));
-
-                    return [
-                        'success'       => true,
-                        'message'       => "Đã cập nhật ngày phát sinh chi tiêu của giao dịch #{$id} thành ngày {$formattedDate}.",
-                        'spent_at'      => $updatedTx['spent_at'],
-                        'summary_text'  => $splitSummary['summary_text'],
-                        'split_summary' => $splitSummary,
-                        'transaction'   => $updatedTx,
-                        'group_id'      => $groupId,
-                    ];
-                })(),
+                'update_transaction_date' => $this->handleTransactionDateUpdate($txModel, $args),
 
                 'transaction_delete' => (function () use ($txModel, $debtManager, $args) {
                     $id = (int)($args['id'] ?? 0);
-                    $groupId = $this->getEffectiveGroupId($args);
 
                     $oldTx = $txModel->find($id);
                     if (!$oldTx) {
                         throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$id}");
                     }
-                    if ((int)$oldTx['group_id'] !== $groupId) {
-                        throw new \InvalidArgumentException("Giao dịch #{$id} không thuộc nhóm chi tiêu của bạn.");
-                    }
+                    $groupId = $this->resolveRecordGroupId((int)$oldTx['group_id'], $args, "Giao dịch #{$id}");
 
                     $wasCompleted = ($oldTx['status'] === 'completed');
                     $ok = $txModel->delete($id, $groupId);
@@ -635,6 +621,7 @@ class McpServer
                     if (!$tx) {
                         throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$id}");
                     }
+                    $this->resolveRecordGroupId((int)$tx['group_id'], $args, "Giao dịch #{$id}");
                     $splitSummary = $this->buildTransactionSplitSummary($tx);
                     $tx['split_summary'] = $splitSummary;
                     $tx['summary_text'] = $splitSummary['summary_text'];
@@ -643,10 +630,12 @@ class McpServer
 
                 'transaction_complete' => (function () use ($txModel, $debtManager, $args) {
                     $id = (int)($args['id'] ?? 0);
-                    $tx = $txModel->updateStatus($id, 'completed');
-                    if (!$tx) {
+                    $existingTx = $txModel->find($id);
+                    if (!$existingTx) {
                         throw new \InvalidArgumentException("Không tìm thấy giao dịch với ID: {$id}");
                     }
+                    $this->resolveRecordGroupId((int)$existingTx['group_id'], $args, "Giao dịch #{$id}");
+                    $tx = $txModel->updateStatus($id, 'completed');
                     $debtManager->processTransaction($id);
                     return [
                         'transaction' => $tx,
@@ -869,18 +858,23 @@ class McpServer
                 'group_buy_get' => (function () use ($args) {
                     $gb = new GroupBuy();
                     $event = null;
+                    $isById = false;
                     if (!empty($args['token']) || !empty($args['public_token'])) {
                         $token = (string)($args['token'] ?? $args['public_token']);
                         $event = $gb->getEventByToken($token);
                     } elseif (!empty($args['id']) || !empty($args['event_id'])) {
                         $id = (int)($args['id'] ?? $args['event_id']);
                         $event = $gb->getEventById($id);
+                        $isById = true;
                     } else {
                         throw new \InvalidArgumentException("Vui lòng cung cấp token hoặc id sự kiện mua chung.");
                     }
 
                     if (!$event) {
                         throw new \InvalidArgumentException("Không tìm thấy sự kiện mua chung.");
+                    }
+                    if ($isById) {
+                        $this->resolveRecordGroupId((int)$event['group_id'], $args, "Sự kiện mua chung #{$event['id']}");
                     }
 
                     $event['registrations'] = $gb->getRegistrations((int)$event['id']);
@@ -894,6 +888,12 @@ class McpServer
                     if ($id <= 0) {
                         throw new \InvalidArgumentException("Vui lòng cung cấp event_id cần cập nhật.");
                     }
+                    $existingEvent = $gb->getEventById($id);
+                    if (!$existingEvent) {
+                        throw new \InvalidArgumentException("Không tìm thấy sự kiện mua chung #{$id}.");
+                    }
+                    $this->resolveRecordGroupId((int)$existingEvent['group_id'], $args, "Sự kiện mua chung #{$id}");
+
                     $data = [];
                     if (isset($args['title'])) $data['title'] = trim((string)$args['title']);
                     if (isset($args['description'])) $data['description'] = trim((string)$args['description']);

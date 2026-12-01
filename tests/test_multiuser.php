@@ -317,6 +317,60 @@ assert($resIllegal['result']['isError'] === true, "Unauthorized group access mus
 assert(str_contains($resIllegal['result']['content'][0]['text'], 'không có quyền truy cập'), "Error message must indicate forbidden access");
 echo "OK!\n";
 
+// [7] Test Đa nhóm & Phân quyền theo ID (không truyền group_id)
+echo "[7] Test Đa nhóm & Phân quyền theo ID cho transaction_*... ";
+$pdo->exec("INSERT INTO products (id, group_id, name, default_price) VALUES (10, {$defaultGroup1['id']}, 'Cà phê test', 40000)");
+$txG1 = $txModel->create('Cafe Nhóm 1', $mNam['id'], [
+    ['product_id' => 10, 'price' => 40000, 'quantity' => 1, 'member_ids' => [$mNam['id'], $mLinh['id']]]
+], 'draft', null, $defaultGroup1['id']);
+// Tạo thêm nhóm mới hơn cho User 1 để nhóm mặc định không còn là $defaultGroup1
+$newerGroup1 = $groupModel->create('Nhóm Mới Của User 1', $u1['id']);
+
+// User 1 gọi transaction_get, transaction_date_update, transaction_complete, transaction_delete KHÔNG truyền group_id -> phải thành công!
+$resTxGet = $mcp1->handleRequest([
+    'jsonrpc' => '2.0', 'id' => 5, 'method' => 'tools/call',
+    'params' => ['name' => 'transaction_get', 'arguments' => ['id' => (int)$txG1['id']]]
+]);
+assert(empty($resTxGet['result']['isError']), "User 1 must be able to transaction_get across groups without group_id");
+
+$resTxDate = $mcp1->handleRequest([
+    'jsonrpc' => '2.0', 'id' => 6, 'method' => 'tools/call',
+    'params' => ['name' => 'transaction_date_update', 'arguments' => ['id' => (int)$txG1['id'], 'spent_at' => '2026-10-01']]
+]);
+assert(empty($resTxDate['result']['isError']), "User 1 must be able to transaction_date_update across groups without group_id");
+
+$resTxComplete = $mcp1->handleRequest([
+    'jsonrpc' => '2.0', 'id' => 7, 'method' => 'tools/call',
+    'params' => ['name' => 'transaction_complete', 'arguments' => ['id' => (int)$txG1['id']]]
+]);
+assert(empty($resTxComplete['result']['isError']), "User 1 must be able to transaction_complete across groups without group_id");
+
+// User 2 KHÔNG thuộc nhóm $defaultGroup1 -> gọi transaction_get / transaction_update / transaction_complete / transaction_delete phải bị từ chối!
+foreach (['transaction_get', 'transaction_complete', 'transaction_delete'] as $toolName) {
+    $resU2Attack = $mcp2->handleRequest([
+        'jsonrpc' => '2.0', 'id' => 8, 'method' => 'tools/call',
+        'params' => ['name' => $toolName, 'arguments' => ['id' => (int)$txG1['id']]]
+    ]);
+    assert($resU2Attack['result']['isError'] === true, "User 2 must be blocked from {$toolName} on User 1's group");
+    assert(str_contains($resU2Attack['result']['content'][0]['text'], 'không có quyền truy cập'));
+}
+
+// User 1 truyền sai group_id tường minh -> phải báo không thuộc nhóm
+$resWrongGroup = $mcp1->handleRequest([
+    'jsonrpc' => '2.0', 'id' => 9, 'method' => 'tools/call',
+    'params' => ['name' => 'transaction_delete', 'arguments' => ['id' => (int)$txG1['id'], 'group_id' => $newerGroup1['id']]]
+]);
+assert($resWrongGroup['result']['isError'] === true, "Explicit mismatched group_id must fail");
+assert(str_contains($resWrongGroup['result']['content'][0]['text'], 'không thuộc nhóm'));
+
+// User 1 xóa giao dịch không truyền group_id -> thành công
+$resTxDel = $mcp1->handleRequest([
+    'jsonrpc' => '2.0', 'id' => 10, 'method' => 'tools/call',
+    'params' => ['name' => 'transaction_delete', 'arguments' => ['id' => (int)$txG1['id']]]
+]);
+assert(empty($resTxDel['result']['isError']), "User 1 must be able to transaction_delete across groups without group_id");
+echo "OK!\n";
+
 echo "\n====================================================\n";
 echo " TẤT CẢ CÁC BƯỚC TEST ĐÃ THÀNH CÔNG RỰC RỠ (100% PASS)!\n";
 echo "====================================================\n";

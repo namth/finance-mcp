@@ -99,7 +99,7 @@ $event = $groupBuy->createEvent(
     'Áo Thun Polo SimpleFinance 2026',
     'Đặt may áo nhóm đi du lịch',
     'https://example.com/polo.jpg',
-    '2026-10-15 20:00:00',
+    date('Y-m-d H:i:s', strtotime('+7 days')),
     [
         ['name' => 'Áo Polo', 'option_name' => 'Size S (<52kg)', 'price' => 150000],
         ['name' => 'Áo Polo', 'option_name' => 'Size M (53-62kg)', 'price' => 150000],

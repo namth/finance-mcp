@@ -128,8 +128,8 @@ require_once __DIR__ . '/includes/header.php';
                             Chuyển sang nhóm này
                         </a>
                     <?php endif; ?>
-                    <button type="button" onclick="openAddMemberModal(<?= $g['id'] ?>, '<?= htmlspecialchars(addslashes($g['name'])) ?>')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">
-                        + Thêm thành viên
+                    <button type="button" onclick="openAddMemberModal(<?= $g['id'] ?>, '<?= htmlspecialchars(addslashes($g['name'])) ?>')" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">
+                        <i class="ph-bold ph-plus mr-1"></i>Thêm thành viên
                     </button>
                 </div>
             </div>

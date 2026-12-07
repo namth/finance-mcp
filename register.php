@@ -139,8 +139,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">2. Thiết lập Mốc Ký Ức (Thay cho Mật khẩu)</h2>
                             <p class="text-[11px] text-slate-500 mt-0.5">Tất cả ngày tháng sẽ được mã hóa AES-256 an toàn tuyệt đối</p>
                         </div>
-                        <button type="button" onclick="addEventRow()" class="text-xs font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                            + Thêm Mốc
+                        <button type="button" onclick="addEventRow()" class="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                            Thêm Mốc
                         </button>
                     </div>
 

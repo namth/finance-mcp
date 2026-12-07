@@ -122,6 +122,14 @@ $pageTitle = "Thanh Toán Công Nợ - SimpleFinance";
 
             $hasBank = !empty($bankBin) && !empty($accountNo);
             $qrUrl = $hasBank ? BankList::generateVietQrUrl($bankBin, $accountNo, $amount, $transferContent, $accountName, 'compact2') : null;
+            $breakdown = $debtManager->getDebtBreakdown(
+                (int)($debt['group_id'] ?? 1),
+                (int)$debt['debtor_id'],
+                (int)$debt['creditor_id']
+            );
+            $txList = $breakdown['transactions'] ?? [];
+            $settleList = $breakdown['settlements'] ?? [];
+            $totals = $breakdown['totals'] ?? ['total_owed' => 0, 'total_offset' => 0, 'total_settled' => 0];
         ?>
 
         <!-- Thẻ thanh toán chính -->
@@ -271,6 +279,122 @@ $pageTitle = "Thanh Toán Công Nợ - SimpleFinance";
                         </div>
                     <?php endif; ?>
                 </div>
+            </div>
+        </div>
+
+        <!-- Khối Chi Tiết Giao Dịch & Đối Soát Công Nợ (Không cần đăng nhập) -->
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900">Chi Tiết Giao Dịch & Đối Soát</h3>
+                    <?php if (!empty($debt['group_name'])): ?>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Nhóm: <span class="font-semibold text-slate-700"><?= htmlspecialchars($debt['group_name']) ?></span></p>
+                    <?php endif; ?>
+                </div>
+                <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 whitespace-nowrap">
+                    <?= count($txList) ?> giao dịch
+                </span>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <!-- Tóm tắt cộng trừ -->
+                <?php if ($totals['total_owed'] > 0 || $totals['total_offset'] > 0 || $totals['total_settled'] != 0): ?>
+                    <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-2xl border border-slate-100">
+                        <div>
+                            <p class="text-[11px] text-slate-500">Tổng phát sinh nợ</p>
+                            <p class="font-bold text-slate-900">+<?= number_format($totals['total_owed']) ?> đ</p>
+                        </div>
+                        <?php if ($totals['total_offset'] > 0): ?>
+                            <div>
+                                <p class="text-[11px] text-slate-500">Đã cấn trừ ngược</p>
+                                <p class="font-bold text-emerald-700">-<?= number_format($totals['total_offset']) ?> đ</p>
+                            </div>
+                        <?php endif; ?>
+                        <?php if ($totals['total_settled'] > 0): ?>
+                            <div>
+                                <p class="text-[11px] text-slate-500">Đã thanh toán trước</p>
+                                <p class="font-bold text-emerald-700">-<?= number_format($totals['total_settled']) ?> đ</p>
+                            </div>
+                        <?php endif; ?>
+                        <div>
+                            <p class="text-[11px] text-slate-500">Còn nợ hiện tại</p>
+                            <p class="font-extrabold text-amber-700"><?= number_format($amount) ?> đ</p>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Danh sách giao dịch -->
+                <?php if (empty($txList)): ?>
+                    <p class="text-xs text-slate-500 text-center py-3">
+                        Chưa có giao dịch chi tiết nào được ghi nhận cho khoản nợ này.
+                    </p>
+                <?php else: ?>
+                    <div class="space-y-3">
+                        <?php foreach ($txList as $tx): ?>
+                            <?php
+                                $isOwe = ($tx['direction'] === 'owe');
+                                $effectSign = $isOwe ? '+' : '';
+                                $effectClass = $isOwe ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-emerald-700 bg-emerald-50 border-emerald-200';
+                                $txDateStr = !empty($tx['tx_date']) ? date('d/m/Y', strtotime($tx['tx_date'])) : '';
+                            ?>
+                            <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-slate-900 truncate"><?= htmlspecialchars($tx['title']) ?></p>
+                                        <p class="text-[11px] text-slate-500 mt-0.5">
+                                            <?= $txDateStr ? htmlspecialchars($txDateStr) . ' &bull; ' : '' ?>
+                                            <?= htmlspecialchars($tx['payer_name']) ?> trả<?= !empty($tx['place_name']) ? ' &bull; ' . htmlspecialchars($tx['place_name']) : '' ?>
+                                        </p>
+                                    </div>
+                                    <span class="text-xs font-extrabold px-2.5 py-1 rounded-xl border whitespace-nowrap <?= $effectClass ?>">
+                                        <?= $effectSign . number_format($tx['net_effect']) ?> đ
+                                    </span>
+                                </div>
+
+                                <div class="border-t border-slate-100 pt-2 space-y-1">
+                                    <?php foreach ($tx['items'] as $it): ?>
+                                        <div class="flex items-center justify-between text-[11px] text-slate-600 gap-2">
+                                            <span class="truncate">
+                                                <?= htmlspecialchars($it['product_name']) ?>
+                                                <?php if ($it['quantity'] > 1): ?>
+                                                    <span class="text-slate-400">&times;<?= (int)$it['quantity'] ?></span>
+                                                <?php endif; ?>
+                                            </span>
+                                            <span class="font-mono font-semibold text-slate-800 whitespace-nowrap">
+                                                <?= ($isOwe ? '+' : '-') . number_format($it['share_amount']) ?> đ
+                                            </span>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Lịch sử gạch nợ nếu có -->
+                <?php if (!empty($settleList)): ?>
+                    <div class="pt-3 border-t border-slate-100 space-y-2">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Lịch sử đã thanh toán / gạch nợ</p>
+                        <div class="space-y-1.5">
+                            <?php foreach ($settleList as $st): ?>
+                                <div class="flex items-center justify-between text-xs bg-emerald-50/60 border border-emerald-100 px-3 py-2 rounded-xl">
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-slate-800 truncate">
+                                            <?= htmlspecialchars($st['debtor_name']) ?> trả <?= htmlspecialchars($st['creditor_name']) ?>
+                                        </p>
+                                        <p class="text-[11px] text-slate-500">
+                                            <?= !empty($st['settled_at']) ? htmlspecialchars(date('d/m/Y H:i', strtotime($st['settled_at']))) : '' ?>
+                                            <?= !empty($st['note']) ? ' &bull; ' . htmlspecialchars($st['note']) : '' ?>
+                                        </p>
+                                    </div>
+                                    <span class="font-mono font-bold text-emerald-700 whitespace-nowrap">
+                                        -<?= number_format((float)$st['amount']) ?> đ
+                                    </span>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     <?php endif; ?>

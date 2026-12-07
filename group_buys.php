@@ -249,7 +249,7 @@ $events = $groupBuyModel->getEventsByGroup($currentGroupId);
             <div class="pt-2">
                 <div class="flex items-center justify-between mb-2">
                     <label class="block text-xs font-bold text-slate-800 uppercase tracking-wider">Danh mục phân loại / Kích cỡ & Giá</label>
-                    <button type="button" onclick="addOptionRow()" class="text-xs font-bold text-emerald-600 hover:text-emerald-700">+ Thêm phân loại</button>
+                    <button type="button" onclick="addOptionRow()" class="inline-flex items-center text-xs font-bold text-emerald-600 hover:text-emerald-700"><i class="ph-bold ph-plus mr-1"></i>Thêm phân loại</button>
                 </div>
                 
                 <div id="options-container" class="space-y-2">

@@ -196,4 +196,25 @@ assert(!empty($resQr5['result']['isError']), "debt_id không tồn tại phải 
 assert(str_contains($resQr5['result']['content'][0]['text'], 'Không tìm thấy khoản nợ #99999'));
 echo "OK!\n";
 
+// 7. Kiểm tra DebtManager::getDebtBreakdown() cho trang pay.php công khai
+echo "7. Kiểm tra getDebtBreakdown() chi tiết giao dịch & cấn trừ... ";
+$pdo->exec("INSERT INTO products (id, group_id, name, default_price) VALUES (1, 1, 'Cơm trưa', 100000), (2, 1, 'Trà đá', 20000)");
+$txModel = new \SimpleFinance\Models\Transaction($pdo);
+$txModel->create('Ăn trưa nhóm', 1, [
+    ['product_id' => 1, 'price' => 100000, 'quantity' => 1, 'member_ids' => [1, 2]],
+], 'completed', null, 1);
+$txModel->create('Uống trà đá', 2, [
+    ['product_id' => 2, 'price' => 20000, 'quantity' => 1, 'member_ids' => [1, 2]],
+], 'completed', null, 1);
+$settlementModel = new \SimpleFinance\Models\Settlement($pdo);
+$settlementModel->record(2, 1, 5000, 'Trả trước 5k', 1);
+
+$bd = $debtManager->getDebtBreakdown(1, 2, 1);
+assert(count($bd['transactions']) === 2, "Phải có 2 giao dịch liên quan");
+assert(count($bd['settlements']) === 1, "Phải có 1 lịch sử gạch nợ");
+assert((float)$bd['totals']['total_owed'] === 50000.0, "Tổng phát sinh nợ phải là 50,000");
+assert((float)$bd['totals']['total_offset'] === 10000.0, "Tổng cấn trừ phải là 10,000");
+assert((float)$bd['totals']['total_settled'] === 5000.0, "Tổng đã trả phải là 5,000");
+echo "OK!\n";
+
 echo "\n>>> TẤT CẢ TEST PAYMENT QR MCP TOOL HOÀN THÀNH XUẤT SẮC! <<<\n";

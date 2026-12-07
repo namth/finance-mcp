@@ -352,7 +352,7 @@ require_once __DIR__ . '/includes/header.php';
                         <svg class="w-3.5 h-3.5 mr-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
                         </svg>
-                        + Thêm quán mới
+                        Thêm quán mới
                     </button>
                 </div>
                 <select name="place_id" id="inputPlaceId" onchange="onPlaceSelectChange()" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-sm">

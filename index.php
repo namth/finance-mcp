@@ -182,7 +182,7 @@ require_once __DIR__ . '/includes/header.php';
     </div>
     <div class="flex flex-wrap items-center gap-2.5">
         <a href="group_buys.php" class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-white text-emerald-800 text-xs sm:text-sm font-black shadow-sm hover:bg-emerald-50 active:scale-95 transition">
-            + Tạo Sự Kiện Mua Chung
+            <i class="ph-bold ph-plus mr-1.5"></i>Tạo Sự Kiện Mua Chung
         </a>
     </div>
 </div>

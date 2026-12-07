@@ -346,6 +346,132 @@ class DebtManager
     }
 
     /**
+     * Lấy chi tiết các giao dịch và lịch sử gạch nợ tạo nên khoản nợ giữa 2 thành viên trong nhóm
+     */
+    public function getDebtBreakdown(int $groupId, int $debtorId, int $creditorId): array
+    {
+        // Đảm bảo cột spent_at đã tồn tại trên DB
+        new Transaction($this->db);
+
+        $sql = "
+            SELECT t.id AS tx_id, t.title, t.payer_id, t.total_amount,
+                   COALESCE(t.spent_at, t.created_at) AS tx_date,
+                   payer.name AS payer_name,
+                   pl.name AS place_name,
+                   ti.id AS item_id, ti.price, ti.quantity, ti.subtotal,
+                   p.name AS product_name,
+                   tim.member_id AS share_member_id, tim.share_amount
+            FROM `transactions` t
+            JOIN `members` payer ON t.payer_id = payer.id
+            LEFT JOIN `places` pl ON t.place_id = pl.id
+            JOIN `transaction_items` ti ON ti.transaction_id = t.id
+            JOIN `products` p ON ti.product_id = p.id
+            JOIN `transaction_item_members` tim ON tim.item_id = ti.id
+            WHERE t.group_id = :gid
+              AND t.status = 'completed'
+              AND tim.share_amount > 0
+              AND (
+                  (t.payer_id = :cred1 AND tim.member_id = :deb1)
+                  OR (t.payer_id = :deb2 AND tim.member_id = :cred2)
+              )
+            ORDER BY COALESCE(t.spent_at, t.created_at) DESC, t.id DESC, ti.id ASC
+        ";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            ':gid'   => $groupId,
+            ':cred1' => $creditorId,
+            ':deb1'  => $debtorId,
+            ':deb2'  => $debtorId,
+            ':cred2' => $creditorId,
+        ]);
+        $rows = $stmt->fetchAll();
+
+        $txMap = [];
+        $totalOwed = 0.0;
+        $totalOffset = 0.0;
+
+        foreach ($rows as $r) {
+            $txId = (int)$r['tx_id'];
+            $isOwe = ((int)$r['payer_id'] === $creditorId);
+            $share = (float)$r['share_amount'];
+
+            if (!isset($txMap[$txId])) {
+                $txMap[$txId] = [
+                    'id'           => $txId,
+                    'title'        => $r['title'],
+                    'tx_date'      => $r['tx_date'],
+                    'payer_id'     => (int)$r['payer_id'],
+                    'payer_name'   => $r['payer_name'],
+                    'place_name'   => $r['place_name'],
+                    'total_amount' => (float)$r['total_amount'],
+                    'direction'    => $isOwe ? 'owe' : 'offset',
+                    'net_effect'   => 0.0,
+                    'items'        => [],
+                ];
+            }
+
+            $txMap[$txId]['items'][] = [
+                'product_name' => $r['product_name'],
+                'quantity'     => (int)$r['quantity'],
+                'price'        => (float)$r['price'],
+                'subtotal'     => (float)$r['subtotal'],
+                'share_amount' => $share,
+            ];
+
+            if ($isOwe) {
+                $txMap[$txId]['net_effect'] = round($txMap[$txId]['net_effect'] + $share, 2);
+                $totalOwed = round($totalOwed + $share, 2);
+            } else {
+                $txMap[$txId]['net_effect'] = round($txMap[$txId]['net_effect'] - $share, 2);
+                $totalOffset = round($totalOffset + $share, 2);
+            }
+        }
+
+        // Lấy lịch sử gạch nợ giữa 2 người trong nhóm
+        $stmtSettle = $this->db->prepare("
+            SELECT s.id, s.debtor_id, s.creditor_id, s.amount, s.note, s.settled_at,
+                   d.name AS debtor_name, c.name AS creditor_name
+            FROM `debt_settlements` s
+            JOIN `members` d ON s.debtor_id = d.id
+            JOIN `members` c ON s.creditor_id = c.id
+            WHERE s.group_id = :gid
+              AND (
+                  (s.debtor_id = :deb1 AND s.creditor_id = :cred1)
+                  OR (s.debtor_id = :cred2 AND s.creditor_id = :deb2)
+              )
+            ORDER BY s.id DESC
+        ");
+        $stmtSettle->execute([
+            ':gid'   => $groupId,
+            ':deb1'  => $debtorId,
+            ':cred1' => $creditorId,
+            ':cred2' => $creditorId,
+            ':deb2'  => $debtorId,
+        ]);
+        $settlements = $stmtSettle->fetchAll();
+
+        $totalSettled = 0.0;
+        foreach ($settlements as $s) {
+            if ((int)$s['debtor_id'] === $debtorId) {
+                $totalSettled = round($totalSettled + (float)$s['amount'], 2);
+            } else {
+                $totalSettled = round($totalSettled - (float)$s['amount'], 2);
+            }
+        }
+
+        return [
+            'transactions' => array_values($txMap),
+            'settlements'  => $settlements,
+            'totals'       => [
+                'total_owed'    => $totalOwed,
+                'total_offset'  => $totalOffset,
+                'total_settled' => $totalSettled,
+            ],
+        ];
+    }
+
+    /**
      * Con nợ bấm nút xác nhận 'Tôi đã chuyển khoản'
      */
     public function notifyPayment(string $token): bool

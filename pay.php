@@ -72,11 +72,15 @@ $pageTitle = "Thanh Toán Công Nợ - SimpleFinance";
     <style>
         body { font-family: 'Plus Jakarta Sans', sans-serif; }
         .font-mono { font-family: 'JetBrains Mono', monospace; }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        .custom-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     </style>
 </head>
 <body class="h-full flex flex-col justify-between py-6 px-4 sm:px-6">
 
-<div class="max-w-md w-full mx-auto space-y-5">
+<div class="max-w-md <?= !empty($debt) ? 'lg:max-w-5xl' : '' ?> w-full mx-auto space-y-5">
     <!-- Header Logo -->
     <div class="text-center space-y-1">
         <div class="inline-flex items-center space-x-2 text-emerald-700 font-black text-xl">
@@ -132,8 +136,10 @@ $pageTitle = "Thanh Toán Công Nợ - SimpleFinance";
             $totals = $breakdown['totals'] ?? ['total_owed' => 0, 'total_offset' => 0, 'total_settled' => 0];
         ?>
 
-        <!-- Thẻ thanh toán chính -->
-        <div class="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+        <!-- Bố cục 1 cột trên mobile, 2 cột bằng nhau trên desktop -->
+        <div class="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-stretch">
+        <!-- Thẻ thanh toán chính (Cột trái trên desktop) -->
+        <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
             <!-- Header thẻ -->
             <div class="bg-gradient-to-r from-emerald-600 to-teal-700 p-6 text-white text-center relative">
                 <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-white/20 backdrop-blur-sm mb-2">
@@ -282,9 +288,10 @@ $pageTitle = "Thanh Toán Công Nợ - SimpleFinance";
             </div>
         </div>
 
-        <!-- Khối Chi Tiết Giao Dịch & Đối Soát Công Nợ (Không cần đăng nhập) -->
-        <div class="bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden">
-            <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+        <!-- Khối Chi Tiết Giao Dịch & Đối Soát Công Nợ (Cột phải trên desktop, cao bằng cột QR & cuộn độc lập) -->
+        <div class="lg:col-span-7 lg:relative">
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden lg:absolute lg:inset-0 flex flex-col">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2 flex-shrink-0">
                 <div>
                     <h3 class="text-sm font-bold text-slate-900">Chi Tiết Giao Dịch & Đối Soát</h3>
                     <?php if (!empty($debt['group_name'])): ?>
@@ -296,7 +303,7 @@ $pageTitle = "Thanh Toán Công Nợ - SimpleFinance";
                 </span>
             </div>
 
-            <div class="p-5 space-y-4">
+            <div class="p-5 space-y-4 lg:flex-1 lg:overflow-y-auto custom-scroll">
                 <!-- Tóm tắt cộng trừ -->
                 <?php if ($totals['total_owed'] > 0 || $totals['total_offset'] > 0 || $totals['total_settled'] != 0): ?>
                     <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-2xl border border-slate-100">
@@ -396,6 +403,8 @@ $pageTitle = "Thanh Toán Công Nợ - SimpleFinance";
                     </div>
                 <?php endif; ?>
             </div>
+        </div>
+        </div>
         </div>
     <?php endif; ?>
 
